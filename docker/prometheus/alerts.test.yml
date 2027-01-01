@@ -1,0 +1,88 @@
+# Tests des alertes de disque (`promtool test rules`, job CI `config-validation`).
+# Prometheus ne charge pas ce fichier : `rule_files:` ne nomme qu'alerts.yml.
+# Disque fictif de 400 Go ; un point toutes les 5 min (au-delà, une série serait
+# « absente » entre deux points, et aucun `for:` n'aboutirait).
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 5m
+
+tests:
+  # Une fuite de 6 Go par jour, à partir de 150 Go libres (62 % occupés) : la pente
+  # sonne seule, des jours avant le seuil de 80 %.
+  - name: fuite lente
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_size_bytes{mountpoint="/disque-docker"}'
+        values: '400e9x2880'
+      - series: 'node_filesystem_avail_bytes{mountpoint="/disque-docker"}'
+        values: '150e9-20833333x2880'
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: DisqueFuite
+        exp_alerts:
+          - exp_labels: { severity: warning, mountpoint: /disque-docker }
+            exp_annotations:
+              summary: "Le disque de l'hôte sera plein dans moins de trois semaines"
+              description: >
+                Au rythme des trois derniers jours, le disque qui porte Docker sera plein
+                dans moins de 21 jours. Quelque chose grossit sans borne : souvent le journal
+                d'un conteneur (docs/exploitation/observabilite.md, « Alerte de disque »).
+      - { eval_time: 6d, alertname: DisqueSeRemplit, exp_alerts: [] }
+
+  # Un déploiement prend 5 Go d'un coup, puis plus rien : ce n'est pas une fuite.
+  - name: marche isolée
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_size_bytes{mountpoint="/disque-docker"}'
+        values: '400e9x2880'
+      - series: 'node_filesystem_avail_bytes{mountpoint="/disque-docker"}'
+        values: '180e9x1151 175e9x1728'
+    alert_rule_test:
+      - { eval_time: 5d, alertname: DisqueFuite, exp_alerts: [] }
+      - { eval_time: 6d, alertname: DisqueFuite, exp_alerts: [] }
+      - { eval_time: 6d, alertname: SondeDisqueMuette, exp_alerts: [] }
+
+  # Première mise en service : 10 Go pris en deux heures, puis rien. Une droite tirée
+  # sur une demi-journée annoncerait un disque plein ; il faut trois jours pour juger.
+  - name: trop peu d'historique
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_size_bytes{mountpoint="/disque-docker"}'
+        values: '400e9x288'
+      - series: 'node_filesystem_avail_bytes{mountpoint="/disque-docker"}'
+        values: '180e9-0.4e9x25 170e9x262'
+    alert_rule_test:
+      - { eval_time: 12h, alertname: DisqueFuite, exp_alerts: [] }
+
+  # Les deux seuils, de part et d'autre : 79 %, 81 %, puis 91 %.
+  - name: seuils
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_size_bytes{mountpoint="/disque-docker"}'
+        values: '400e9x360'
+      - series: 'node_filesystem_avail_bytes{mountpoint="/disque-docker"}'
+        values: '84e9x119 76e9x119 36e9x119'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"Disque(SeRemplit|PresquePlein)", alertstate="firing"}) or vector(0)
+        eval_time: 9h
+        exp_samples: [{ labels: '{}', value: 0 }]
+      - expr: ALERTS{alertname=~"Disque(SeRemplit|PresquePlein)", alertstate="firing"}
+        eval_time: 19h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DisqueSeRemplit", alertstate="firing", mountpoint="/disque-docker", severity="warning"}'
+            value: 1
+      - expr: count(ALERTS{alertname=~"Disque(SeRemplit|PresquePlein)", alertstate="firing"})
+        eval_time: 29h
+        exp_samples: [{ labels: '{}', value: 2 }]
+
+  # Plus de mesure du tout : le silence doit s'entendre.
+  - name: sonde muette
+    interval: 5m
+    input_series:
+      - series: 'up{job="disque"}'
+        values: '1x24'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="SondeDisqueMuette", alertstate="firing"})
+        eval_time: 1h
+        exp_samples: [{ labels: '{}', value: 1 }]

@@ -39,6 +39,12 @@ scrape_configs:
     static_configs:
       - targets: ['nats-exporter:7777']
 
+  # Place libre du disque de Docker (node-exporter, seul collecteur `filesystem`, un
+  # seul point de montage : `/disque-docker`). Alimente les alertes du groupe `disque`.
+  - job_name: 'disque'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
   # Métriques Postgres (Phase 13c) via postgres-exporter — une cible par base. Le
   # label `base` (referentiel/foyer/planification/tarification/notifications) identifie
   # l'instance ; les métriques portent aussi `datname` (base interrogée) et `server`
