@@ -30,7 +30,8 @@ const OPTIONS = { secret: SECRET, ttlJours: 30 };
 const FOYER_ID = '22222222-2222-4222-8222-222222222222';
 const PARENT_ID = '33333333-3333-4333-8333-333333333333';
 const JTI = '11111111-1111-4111-8111-111111111111';
-const FUTUR = new Date('2027-01-01T00:00:00Z');
+// Relatif à l'horloge : le service lit la vraie heure, une date fixe finit par expirer.
+const FUTUR = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const EXP_FUTUR = Math.floor(FUTUR.getTime() / 1000);
 
 function ligneToken(

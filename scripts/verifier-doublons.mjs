@@ -146,27 +146,15 @@ const IDENTITES_UNIQUES = [
  * quand elle est passée. C'est la même règle que les exceptions de
  * `.trivyignore` — on ne gagne rien à l'apprendre deux fois.
  *
- * ⚠️ Les deux dates ci-dessous ont été POSÉES par la PR qui crée cette porte,
- * faute de date préexistante. Elles valent proposition, pas décision.
+ * VIDE : les deux tolérances d'origine (`rxjs`, `typescript`) ont expiré, et leurs
+ * doublons sont résolus par `pnpm.overrides` (package.json) plutôt que redatés.
  *
  * @type {{ paquet: string, versions: string[], raison: string, jusquau: string }[]}
  */
-const TOLERANCES = [
-  {
-    paquet: 'rxjs',
-    versions: ['7.8.1', '7.8.2'],
-    raison:
-      'écart de correctif seulement (7.8.1 / 7.8.2), tiré par une dépendance transitive qui épingle 7.8.1. Remède : un override pnpm `rxjs: ^7.8.2`, qui demande une régénération du lockfile — à faire dans sa propre PR, pas dans celle qui pose la porte.',
-    jusquau: '2026-11-30',
-  },
-  {
-    paquet: 'typescript',
-    versions: ['5.9.3', '6.0.3'],
-    raison:
-      'le dépôt compile en 5.9 (`package.json` : `~5.9.2`) ; la 6.0.3 est tirée par un outil de la chaîne de portes. Aucun code applicatif n’est compilé par la 6.0. Remède : identifier l’outil et l’épingler, ou assumer la montée en 6.0 dans sa propre PR.',
-    jusquau: '2026-12-31',
-  },
-];
+const TOLERANCES = [];
+
+/** INJECTABLE, comme le lecteur : deux sondes en posent une, puisqu'il n'y en a plus. */
+let tolerances = TOLERANCES;
 
 /** @typedef {{ portee: string, message: string, remede?: string }} Constat */
 
@@ -319,7 +307,7 @@ function executer() {
   const tolerees = new Map();
   const declares = new Set(IDENTITES_UNIQUES.map((e) => e.paquet));
 
-  for (const tolerance of TOLERANCES) {
+  for (const tolerance of tolerances) {
     const { paquet, versions, raison, jusquau } = tolerance;
     if (!declares.has(paquet)) {
       erreur(
@@ -423,7 +411,7 @@ function conclure({ attendus }) {
   }
   if (erreurs.length === 0) {
     console.log(
-      `✅ ${IDENTITES_UNIQUES.length} identité(s) unique(s) confrontée(s) au lockfile, ${TOLERANCES.length} tolérance(s) datée(s).`,
+      `✅ ${IDENTITES_UNIQUES.length} identité(s) unique(s) confrontée(s) au lockfile, ${tolerances.length} tolérance(s) datée(s).`,
     );
   }
   console.log(
@@ -437,9 +425,24 @@ function conclure({ attendus }) {
 // Une porte sans sonde finit par ne plus rien garder sans que personne le voie.
 // ---------------------------------------------------------------------------
 
+/** Tolérance d'ESSAI des sondes, sur un doublon fabriqué en mémoire. */
+const TOLERANCE_ESSAI = {
+  paquet: 'rxjs',
+  versions: ['7.0.0', '7.8.2'],
+  raison: 'tolérance d’essai.',
+  jusquau: '2099-12-31',
+};
+
+/** @param {string} version */
+const doublerRxjs = (version) => (/** @type {string} */ texte) =>
+  texte.replace(
+    '  rxjs@7.8.2:',
+    `  rxjs@${version}:\n    resolution: {integrity: sha512-sonde}\n  rxjs@7.8.2:`,
+  );
+
 /**
  * @type {{ nom: string, abimer?: (texte: string) => string, illisible?: boolean,
- *          jour?: string, attendu: RegExp }[]}
+ *          jour?: string, tolerances?: typeof TOLERANCES, attendu: RegExp }[]}
  */
 const SONDES = [
   {
@@ -465,12 +468,15 @@ const SONDES = [
   },
   {
     nom: 'tolérance périmée',
+    abimer: doublerRxjs('7.0.0'),
+    tolerances: [{ ...TOLERANCE_ESSAI, jusquau: '2027-05-31' }],
     jour: '2027-06-01',
     attendu: /tolérance pour `rxjs` PÉRIMÉE/,
   },
   {
     nom: 'le doublon toléré n’est plus le même',
-    abimer: (texte) => texte.replace('  rxjs@7.8.2:', '  rxjs@7.9.0:'),
+    abimer: doublerRxjs('7.1.0'),
+    tolerances: [TOLERANCE_ESSAI],
     attendu: /la tolérance ne couvre que/,
   },
 ];
@@ -528,9 +534,12 @@ function autotest() {
       aujourdhui = () => fige;
     }
 
+    tolerances = sonde.tolerances ?? TOLERANCES;
+
     executer();
     lecteur = surDisque;
     aujourdhui = horlogeReelle;
+    tolerances = TOLERANCES;
 
     if (erreurs.some((constat) => sonde.attendu.test(constat.message))) {
       console.log(`✅ sonde « ${sonde.nom} » — la porte mord.`);
