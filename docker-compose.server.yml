@@ -168,6 +168,11 @@ services:
     mem_limit: 128m
     cpus: 0.5
 
+  node-exporter:
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.5
+
   grafana:
     restart: unless-stopped
     mem_limit: 512m

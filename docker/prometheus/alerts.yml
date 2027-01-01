@@ -426,3 +426,75 @@ groups:
             logs (Loki : `{service="{{ $labels.service_name }}"} |= "Migrations impossibles"`) :
             base injoignable, droits insuffisants, ou migration SQL en erreur (à corriger
             et redéployer — le retry ne résoudra jamais une migration invalide).
+
+  # ---------------------------------------------------------------------------
+  # Groupe 8 : Disque de l'hôte
+  # Source : node-exporter (job `disque`), point de montage `/disque-docker` = le
+  #          système de fichiers où Docker range images, volumes et journaux.
+  # Prometheus et Alertmanager vivent SUR ce disque : une fois plein, ils ne peuvent
+  # plus garantir un envoi. Les seuils sonnent donc AVANT, et la règle de pente avant
+  # les seuils : une fuite de quelques Go par jour ne franchit 80 % qu'après des
+  # semaines. Cas de test : docker/prometheus/alerts.test.yml.
+  # ---------------------------------------------------------------------------
+  - name: disque
+    interval: 1m
+    rules:
+      - alert: DisqueSeRemplit
+        expr: >
+          1 - node_filesystem_avail_bytes{mountpoint="/disque-docker"}
+          / node_filesystem_size_bytes{mountpoint="/disque-docker"} > 0.80
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disque de l'hôte occupé à {{ $value | humanizePercentage }}"
+          description: >
+            Le disque qui porte Docker dépasse 80 %. Chercher ce qui grossit :
+            `docker system df`, puis la taille des journaux des conteneurs
+            (docs/exploitation/observabilite.md, « Alerte de disque »).
+
+      - alert: DisquePresquePlein
+        expr: >
+          1 - node_filesystem_avail_bytes{mountpoint="/disque-docker"}
+          / node_filesystem_size_bytes{mountpoint="/disque-docker"} > 0.90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disque de l'hôte PRESQUE PLEIN : {{ $value | humanizePercentage }}"
+          description: >
+            Le disque qui porte Docker dépasse 90 %. Plein, il arrête toutes les
+            applications du serveur, bases comprises. Agir maintenant :
+            docs/exploitation/observabilite.md, « Alerte de disque ».
+
+      # La pente : au rythme des trois derniers jours, plus rien de libre dans 21 jours.
+      # Le `and … offset 3d` exige trois jours d'historique : sur quelques points
+      # seulement, la droite extrapolerait n'importe quoi après une première mise en
+      # service.
+      - alert: DisqueFuite
+        expr: >
+          predict_linear(node_filesystem_avail_bytes{mountpoint="/disque-docker"}[3d], 21 * 86400) < 0
+          and node_filesystem_avail_bytes{mountpoint="/disque-docker"} offset 3d
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Le disque de l'hôte sera plein dans moins de trois semaines"
+          description: >
+            Au rythme des trois derniers jours, le disque qui porte Docker sera plein
+            dans moins de 21 jours. Quelque chose grossit sans borne : souvent le journal
+            d'un conteneur (docs/exploitation/observabilite.md, « Alerte de disque »).
+
+      # Sans cette règle, une sonde qui ne mesure plus rien rendrait les trois autres
+      # muettes, et ce silence se lirait « tout va bien ».
+      - alert: SondeDisqueMuette
+        expr: absent(node_filesystem_avail_bytes{mountpoint="/disque-docker"})
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "La place libre du disque de l'hôte n'est plus mesurée"
+          description: >
+            node-exporter ne rend plus la mesure de `/disque-docker` : les alertes de
+            disque sont aveugles. Vérifier le conteneur node-exporter et son volume
+            `sonde-disque`.

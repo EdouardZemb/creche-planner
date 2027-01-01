@@ -64,6 +64,10 @@ services:
     ports:
       - '9115:9115'
 
+  node-exporter:
+    ports:
+      - '9100:9100'
+
   postgres-exporter-referentiel:
     ports:
       - '9187:9187'

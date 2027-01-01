@@ -291,6 +291,7 @@ services:
       - nats-exporter
       - alertmanager
       - blackbox-exporter
+      - node-exporter
 
   # Alertmanager (P2-3, doc 18) — reçoit les alertes « firing » de Prometheus,
   # les groupe/déduplique et (une fois un receiver configuré) les notifie. Rend
@@ -347,6 +348,24 @@ services:
     command: ['--config.file=/etc/blackbox/blackbox.yml']
     volumes:
       - ./docker/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+
+  # Place libre du disque de Docker (images, volumes, journaux des conteneurs), pour
+  # les alertes du groupe `disque` : aucune sonde de la pile ne la mesurait, et le
+  # journal d'un conteneur a pu remplir le disque de l'hôte sans un signal.
+  # Aucun montage de l'hôte : l'exemple courant (`/:/host`) donnerait à lire tout le
+  # serveur. Un volume nommé vide vit sur ce même disque, et la taille d'un système
+  # de fichiers se lit depuis n'importe lequel de ses points de montage. Corollaire :
+  # un AUTRE disque de l'hôte n'est pas vu d'ici.
+  node-exporter:
+    <<: *durcissement
+    # Épinglé par digest (= v1.11.1) pour une pile reproductible (cf. P2-8).
+    image: prom/node-exporter@sha256:e9cff4fc67b1818f8c97adb115b9f12c9a54b533de86765d4a0effc01b357205
+    command:
+      - '--collector.disable-defaults'
+      - '--collector.filesystem'
+      - '--collector.filesystem.mount-points-include=^/disque-docker$$'
+    volumes:
+      - sonde-disque:/disque-docker:ro
 
   # Exporters Postgres (Phase 13c) — une instance par base. Chacun se connecte à SON
   # Postgres (least privilege, attribution claire des pannes) et expose les métriques
@@ -785,6 +804,8 @@ volumes:
   tempo-data:
   grafana-data:
   loki-data:
+  # Toujours vide : il ne sert qu'à mesurer le disque qui le porte (`node-exporter`).
+  sonde-disque:
   promtail-positions:
   # `AM-83` — les trois états qui n'avaient aucun volume nommé. Les deux
   # derniers vivaient dans un volume ANONYME hérité de l'image (`VOLUME` du
