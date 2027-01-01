@@ -133,7 +133,7 @@
     "@fullcalendar/timegrid": "~6.1.21",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.8",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
