@@ -86,12 +86,12 @@ const COMPOSE = [
   ...COMPOSE_FILES.flatMap((f) => ['-f', f]),
 ];
 
-// Services d'observabilité à recréer. Défaut = la pile d'obs complète (mêmes 7
-// services que le boot « obs-seul » du job CI config-validation, Phase 5/6).
+// Services d'observabilité à recréer. Défaut = la pile d'obs complète (les
+// mêmes que le boot « obs-seul » du job CI config-validation, à tenir ensemble).
 // Surchargeable pour cibler un sous-ensemble : OBS_SERVICES="prometheus grafana".
 const OBS_SERVICES = (
   process.env.OBS_SERVICES ??
-  'otel-collector tempo prometheus alertmanager nats-exporter blackbox-exporter node-exporter loki promtail postgres-exporter-referentiel postgres-exporter-foyer postgres-exporter-planification postgres-exporter-tarification grafana'
+  'otel-collector tempo prometheus alertmanager nats-exporter blackbox-exporter node-exporter loki promtail postgres-exporter-referentiel postgres-exporter-foyer postgres-exporter-planification postgres-exporter-tarification postgres-exporter-notifications grafana'
 )
   .trim()
   .split(/\s+/)
